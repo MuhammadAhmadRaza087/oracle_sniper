@@ -4,8 +4,9 @@ Oracle Cloud's **Always Free ARM instance** (`VM.Standard.A1.Flex`, up to 2 OCPU
 is often unavailable in popular regions such as Mumbai, Hyderabad, Frankfurt or Ashburn,
 failing with **"Out of host capacity"**.
 
-This project runs on **GitHub Actions** every 15 minutes, retries the launch about once a
-minute, and as soon as Oracle has capacity it creates the instance and **emails you** the
+This project runs continuously on **GitHub Actions** (in 5.5-hour chained runs so it stays under
+GitHub's 6-hour job limit while automatically starting the next run), retries the launch about
+once a minute, and as soon as Oracle has capacity it creates the instance and **emails you** the
 details. After success the workflow **disables itself**.
 
 - Free: GitHub Actions minutes are unlimited for public repositories
@@ -19,8 +20,11 @@ details. After success the workflow **disables itself**.
 1. Checks whether an instance with the same name already exists (if so, it stops).
 2. Auto-detects the availability domain, a public subnet and the latest Ubuntu 24.04 ARM image.
 3. Tries the configured sizes in order, by default `2 OCPU/12 GB` → `1/6`.
-4. On "out of capacity" it waits 60 s and retries; on `429 TooManyRequests` it backs off 3x longer.
-5. On success it waits until the instance is `RUNNING`, sends the public IP and OCID **by email
+4. On "out of capacity" it waits 60 s between launch attempts (including between sizes so OCI
+   doesn't rate-limit consecutive calls); on `429 TooManyRequests` it backs off longer.
+5. On GitHub Actions, when one 5.5-hour run ends without capacity it automatically triggers the
+   next run (with a 6-hour cron watchdog as backup). Locally (`RUN_MINUTES=0`), it loops non-stop.
+6. On success it waits until the instance is `RUNNING`, sends the public IP and OCID **by email
    only**, and disables the workflow.
 
 ---
@@ -83,8 +87,9 @@ Optional **Variables** (same page, *Variables* tab). These are not secret and ar
 | `SHAPE_CONFIGS` | `2:12,1:6` | `OCPU:RAM_GB` sizes, tried in order (Flex shapes only) |
 | `BOOT_VOLUME_GB` | `100` | boot disk size (Always Free total is 200 GB) |
 | `DISPLAY_NAME` | `free-arm-server` | instance name |
-| `RUN_MINUTES` | `25` | how long one run keeps retrying (keep below the workflow `timeout-minutes: 35`) |
-| `RETRY_INTERVAL_SECONDS` | `60` | delay between attempts (don't go lower) |
+| `RUN_MINUTES` | `330` (GitHub) / `0` (local) | minutes per run (`0` = unlimited locally; capped at `330` on GitHub so the workflow can auto-chain before the 6 h limit) |
+| `RETRY_INTERVAL_SECONDS` | `60` | delay between launch attempts (don't go lower) |
+| `AUTO_RETRIGGER` | `true` | set to `false` to stop GitHub runs from automatically starting the next run |
 
 ### 7. Run it
 **Actions → OCI A1 Sniper → Run workflow.** The log looks like this:
@@ -130,9 +135,9 @@ ssh -i oci_ssh ubuntu@<PUBLIC_IP>
 - To run again later: **Actions → OCI A1 Sniper → Enable workflow**.
 
 ### Private repositories
-Private repositories get 2,000 free Actions minutes per month. Set the variable `RUN_MINUTES=1`
-and change the cron in `.github/workflows/oci-sniper.yml` to `*/30 * * * *`, otherwise the
-minutes run out quickly.
+Private repositories get 2,000 free Actions minutes per month. Set the variables `RUN_MINUTES=1`
+and `AUTO_RETRIGGER=false`, and change the cron in `.github/workflows/oci-sniper.yml` to
+`*/30 * * * *`, otherwise the minutes run out quickly.
 
 ## Running locally or on a Linux server
 ```bash
@@ -140,8 +145,8 @@ pip install -r requirements.txt
 export OCI_USER_OCID=... OCI_TENANCY_OCID=... OCI_FINGERPRINT=...
 export OCI_PRIVATE_KEY="$(cat ~/.oci/oci_api_key.pem)"
 export SSH_PUBLIC_KEY="$(cat oci_ssh.pub)"
-# A large RUN_MINUTES makes the script loop until it gets an instance
-RUN_MINUTES=100000 python oracle_sniper.py
+# Locally, RUN_MINUTES defaults to 0 (loops non-stop until an instance is created)
+python oracle_sniper.py
 ```
 
 ---
