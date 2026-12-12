@@ -158,3 +158,5 @@ Subscribe for more tutorials on cloud computing, AI development tools, automatio
 ## Disclaimer
 This project only uses Oracle's official API. You are responsible for complying with the Oracle
 Cloud and GitHub terms of service for your own accounts.
+
+Happy Coding!
